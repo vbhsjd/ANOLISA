@@ -6,7 +6,7 @@
 //! portable than punching auditctl from inside a user-namespace.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use libsystemd::logging::{Priority, journal_send};
 
@@ -45,7 +45,12 @@ pub fn probe() {
 /// is the source of truth; transient send failures are demoted to
 /// `debug!` after the first one is warned about by `probe()` /
 /// the warn-once latch below.
+#[cfg(test)]
+pub(crate) static FANOUT_CALLS: AtomicUsize = AtomicUsize::new(0);
+
 pub fn fanout(entry: &AuditEntry) {
+    #[cfg(test)]
+    FANOUT_CALLS.fetch_add(1, Ordering::Relaxed);
     let mut fields: HashMap<&str, String> = HashMap::new();
     fields.insert("ANOLISA_TOOL", entry.tool.to_string());
     if !entry.path.is_empty() {

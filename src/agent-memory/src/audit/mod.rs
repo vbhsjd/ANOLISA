@@ -195,13 +195,16 @@ impl AuditLogger {
 
     pub fn log(&self, entry: AuditEntry) -> Result<()> {
         let line = serde_json::to_string(&entry)? + "\n";
+        // journald fan-out is an independent redundancy channel: it must run
+        // even when the on-disk write fails, otherwise a full/read-only
+        // audit.log silently erases the journald copy too (fail-open).
+        if self.journald_enabled {
+            journald::fanout(&entry);
+        }
         {
             let mut f = self.file.lock().unwrap_or_else(|e| e.into_inner());
             f.write_all(line.as_bytes())?;
             f.sync_all()?;
-        }
-        if self.journald_enabled {
-            journald::fanout(&entry);
         }
         Ok(())
     }
@@ -237,6 +240,23 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(lines[1]).unwrap();
         assert_eq!(v["ok"], false);
         assert_eq!(v["error"], "nope");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn journald_fanout_runs_even_when_disk_write_fails() {
+        use std::sync::atomic::Ordering;
+        // /dev/full accepts writes but always fails with ENOSPC on flush.
+        let log = AuditLogger::new_with_journald(
+            std::path::PathBuf::from("/dev/full"),
+            true,
+        )
+        .expect("open /dev/full");
+        let before = journald::FANOUT_CALLS.load(Ordering::Relaxed);
+        let result = log.log(AuditEntry::new("mem_write").path("notes/a.md").bytes(10));
+        assert!(result.is_err(), "disk write to /dev/full must fail");
+        let after = journald::FANOUT_CALLS.load(Ordering::Relaxed);
+        assert_eq!(after, before + 1, "journald fanout must not be short-circuited");
     }
 
     #[test]
