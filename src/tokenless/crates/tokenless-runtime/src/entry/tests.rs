@@ -3235,3 +3235,30 @@ fn exclude_commands_and_rollout_cover_npx_inner_runners_and_windows_cmd_bat_ps1(
         );
     }
 }
+
+
+#[test]
+fn build_log_classifier_accepts_npm_aliases() {
+    // npm run-script aliases (run/rum/urn) and npm-test aliases (t/tst)
+    // are official npm aliases; the sibling lint classifier already
+    // accepts them. The build classifier must agree.
+    for cmd in ["t", "tst", "test"] {
+        assert!(
+            package_command_is_build_log_owned(&[cmd.to_string()]),
+            "test alias {cmd} must be build-log owned"
+        );
+    }
+    for action in ["run", "run-script", "rum", "urn"] {
+        assert!(
+            package_command_is_build_log_owned(&[action.to_string(), "build".into()]),
+            "run alias {action} must be build-log owned"
+        );
+    }
+    // exec/x/dlx must skip leading flags, as the lint classifier does.
+    for exec in ["exec", "x", "dlx"] {
+        assert!(
+            package_command_is_build_log_owned(&[exec.to_string(), "--yes".into(), "jest".into()]),
+            "{exec} with a leading flag must skip the flag and find jest"
+        );
+    }
+}

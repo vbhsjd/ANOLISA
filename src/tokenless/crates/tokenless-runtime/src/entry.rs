@@ -1087,13 +1087,20 @@ fn package_command_is_build_log_owned(arguments: &[String]) -> bool {
     let Some(action) = arguments.first().map(String::as_str) else {
         return false;
     };
-    if action == "test" {
+    // npm test aliases: test / t / tst.
+    if matches!(action, "test" | "t" | "tst") {
         return true;
     }
     if matches!(action, "exec" | "x" | "dlx") {
-        return arguments.get(1).is_some_and(|runner| runner == "jest");
+        return arguments
+            .iter()
+            .skip(1)
+            .find(|word| !word.starts_with('-'))
+            .is_some_and(|runner| runner == "jest");
     }
-    if !matches!(action, "run" | "run-script") {
+    // npm run-script aliases: run / run-script / rum / urn (same as the
+    // lint classifier in this module).
+    if !matches!(action, "run" | "run-script" | "rum" | "urn") {
         return false;
     }
     arguments
