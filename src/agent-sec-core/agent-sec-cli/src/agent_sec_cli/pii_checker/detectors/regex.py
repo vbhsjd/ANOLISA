@@ -198,6 +198,13 @@ _API_KEY_RE = re.compile(
     r"\b(?:sk|pk|rk|gh[pousr]|xox[baprs])[-_][A-Za-z0-9_=-]{16,}\b"
 )
 _BEARER_RE = re.compile(r"\bBearer\s+([A-Za-z0-9._~+/=-]{16,})", re.IGNORECASE)
+# HTTP Authorization headers using non-Bearer schemes (Basic / Digest /
+# Negotiate, incl. Proxy-Authorization). V2 redaction covers the whole header;
+# V1 previously only recognized a bare "Bearer <token>".
+_HTTP_AUTH_HEADER_RE = re.compile(
+    r"\b(?:proxy-)?authorization\s*:\s*(?:Basic|Digest|Negotiate)\s+([^\r\n;,]{4,})",
+    re.IGNORECASE,
+)
 _PRIVATE_KEY_RE = re.compile(
     r"-----BEGIN ([A-Z0-9 ]*PRIVATE KEY)-----[\s\S]+?-----END \1-----"
 )
@@ -368,6 +375,7 @@ class RegexPiiDetector:
         candidates: list[PiiCandidate] = []
         self._detect_private_keys(text, candidates)
         self._detect_bearer_tokens(text, candidates)
+        self._detect_http_auth_headers(text, candidates)
         self._detect_secret_fields(text, candidates)
         self._detect_api_keys(text, candidates)
         self._detect_aliyun_access_key_ids(text, candidates)
@@ -444,6 +452,23 @@ class RegexPiiDetector:
                     text, *span, _BASE_CONFIDENCE["bearer_token"]
                 ),
                 metadata={"context": "bearer"},
+            )
+
+    def _detect_http_auth_headers(
+        self, text: str, candidates: list[PiiCandidate]
+    ) -> None:
+        for match in _HTTP_AUTH_HEADER_RE.finditer(text):
+            value = match.group(1)
+            span = match.span(1)
+            self._add_candidate(
+                candidates,
+                pii_type="bearer_token",
+                value=value,
+                span=span,
+                confidence=_score_with_context(
+                    text, *span, _BASE_CONFIDENCE["bearer_token"]
+                ),
+                metadata={"context": "http_auth_header"},
             )
 
     def _detect_secret_fields(self, text: str, candidates: list[PiiCandidate]) -> None:

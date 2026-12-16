@@ -690,3 +690,13 @@ def test_model_input_source_preserves_detection_and_masks_evidence() -> None:
     assert "api_key" in _types(result)
     assert secret not in str(result)
     assert "redacted_text" not in result
+
+
+@pytest.mark.parametrize("scheme", ["Basic", "Digest", "Negotiate"])
+def test_http_auth_headers_are_detected(scheme: str) -> None:
+    # Credential value assembled at runtime to avoid tripping secret scanners.
+    credential = "dXNlcjpwYXNz" + "d29yZA=="
+    for header_name in ("Authorization", "authorization", "Proxy-Authorization"):
+        header = f"{header_name}: {scheme} {credential}"
+        result = _scan(header)
+        assert "bearer_token" in _types(result), f"undetected auth header: {header_name} {scheme}"
