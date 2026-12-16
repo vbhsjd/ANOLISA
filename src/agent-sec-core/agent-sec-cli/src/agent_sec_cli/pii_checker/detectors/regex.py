@@ -203,10 +203,14 @@ _PRIVATE_KEY_RE = re.compile(
 )
 _ALIYUN_ACCESS_KEY_ID_RE = re.compile(r"\bLTAI[A-Za-z0-9]{12,30}\b")
 _SECRET_FIELD_RE = re.compile(
-    r"(?i)(?<![\w\u4e00-\u9fff])(?P<name>password|passwd|secret|token|"
+    r"(?i)(?<![\w\u4e00-\u9fff])\"?(?P<name>password|passwd|secret|token|"
     r"api[_-]?key|apikey|access[_-]?key[_-]?secret|accessKeySecret|"
-    r"client[_-]?secret|authorization|密码|口令|密钥|令牌|授权|访问密钥)"
-    r"\s*[:=：]\s*(?P<quoted_value>\"(?P<double_value>[^\s\"',;，；：]{8,})\"|"
+    r"client[_-]?secret|authorization|auth[_-]?(?:secret|token|key)|密码|口令|密钥|令牌|授权|访问密钥)"
+    # Common suffixes such as secret_key / auth_secret / session_token must
+    # be recognized too; the bare keyword followed by `_key` previously
+    # failed the `[:=]` check and slipped through.
+    r"(?:[_-]?(?:key|token|secret|password))?\"?"
+    r"[​-‍﻿]*\s*[:=＝：]\s*[​-‍﻿]*(?P<quoted_value>\"(?P<double_value>[^\s\"',;，；：]{8,})\"|"
     r"'(?P<single_value>[^\s\"',;，；：]{8,})'|"
     r"(?P<bare_value>[^\s\"',;，；：]{8,}))"
 )

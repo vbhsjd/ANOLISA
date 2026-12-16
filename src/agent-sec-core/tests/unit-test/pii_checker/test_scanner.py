@@ -690,3 +690,29 @@ def test_model_input_source_preserves_detection_and_masks_evidence() -> None:
     assert "api_key" in _types(result)
     assert secret not in str(result)
     assert "redacted_text" not in result
+
+
+@pytest.mark.parametrize(
+    "assignment",
+    [
+        "secret_key = Sup3rS3cretValue123",
+        "secret_token=Sup3rS3cretValue123",
+        "auth_secret=Sup3rS3cretValue123",
+        chr(34) + "password" + chr(34) + " : " + chr(34) + "Sup3rS3cretValue123" + chr(34),
+    ],
+)
+def test_secret_field_keyword_suffixes_and_quoted_keys(assignment: str) -> None:
+    result = _scan(assignment, source="tool_output")
+    assert "generic_secret_field" in _types(result), f"undetected: {assignment}"
+
+
+@pytest.mark.parametrize(
+    "assignment",
+    [
+        "password" + chr(0xFF1D) + "Sup3rS3cretValue123",  # fullwidth equals
+        "password" + chr(0x200B) + "=Sup3rS3cretValue123",  # zero-width space
+    ],
+)
+def test_secret_field_unicode_delimiter_variants(assignment: str) -> None:
+    result = _scan(assignment, source="tool_output")
+    assert "generic_secret_field" in _types(result), f"undetected: {assignment!r}"
