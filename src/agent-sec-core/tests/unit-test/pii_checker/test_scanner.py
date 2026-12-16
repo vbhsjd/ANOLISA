@@ -690,3 +690,15 @@ def test_model_input_source_preserves_detection_and_masks_evidence() -> None:
     assert "api_key" in _types(result)
     assert secret not in str(result)
     assert "redacted_text" not in result
+
+
+@pytest.mark.parametrize("prefix", ["AKIA", "ASIA"])
+def test_aws_access_key_id_is_detected(prefix: str) -> None:
+    # Assembled at runtime so a realistic-looking key is not flagged by
+    # repository secret scanners. AWS access key IDs are prefix + 16 uppercase
+    # alphanumerics with NO separator.
+    token = prefix + "A1B2C3D4E5F6G7H8"
+    result = _scan(token)
+    assert "api_key" in _types(result), f"undetected AWS key: {prefix}"
+    # A look-alike with a wrong alphabet/prefix stays unflagged.
+    assert _types(_scan(prefix + "a1b2c3d4e5f6g7h8")) == set()

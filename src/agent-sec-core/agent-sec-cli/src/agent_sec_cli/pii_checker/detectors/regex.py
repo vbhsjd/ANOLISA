@@ -195,7 +195,11 @@ _JWT_RE = re.compile(
     r"(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?![A-Za-z0-9_-])"
 )
 _API_KEY_RE = re.compile(
-    r"\b(?:sk|pk|rk|gh[pousr]|xox[baprs])[-_][A-Za-z0-9_=-]{16,}\b"
+    r"\b(?:"
+    r"(?:sk|pk|rk|gh[pousr]|xox[baprs])[-_][A-Za-z0-9_=-]{16,}"
+    # AWS access key IDs carry no separator: prefix + 16 uppercase alphanumerics.
+    r"|(?:AKIA|ASIA)[A-Z0-9]{16}"
+    r")\b"
 )
 _BEARER_RE = re.compile(r"\bBearer\s+([A-Za-z0-9._~+/=-]{16,})", re.IGNORECASE)
 _PRIVATE_KEY_RE = re.compile(
