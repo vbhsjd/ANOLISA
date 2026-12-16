@@ -690,3 +690,15 @@ def test_model_input_source_preserves_detection_and_masks_evidence() -> None:
     assert "api_key" in _types(result)
     assert secret not in str(result)
     assert "redacted_text" not in result
+
+
+@pytest.mark.parametrize(
+    "prefix,sep",
+    [("github_pat", "_"), ("xoxe", "-"), ("xoxb", "-")],
+)
+def test_provider_api_key_prefixes_are_detected(prefix: str, sep: str) -> None:
+    # Assemble at runtime so a fake token literal does not trip push protection.
+    body = "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9t0"
+    token = prefix + sep + body
+    result = _scan(token)
+    assert "api_key" in _types(result), f"undetected provider token: {prefix}"
