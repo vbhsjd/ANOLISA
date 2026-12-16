@@ -690,3 +690,15 @@ def test_model_input_source_preserves_detection_and_masks_evidence() -> None:
     assert "api_key" in _types(result)
     assert secret not in str(result)
     assert "redacted_text" not in result
+
+@pytest.mark.parametrize(
+    "assignment",
+    [
+        "cookie=" + "abcdefghijklmnop1234",
+        "Set-Cookie: " + "abcdefghijklmnop1234",
+        "set_cookie: " + "abcdefghijklmnop1234",
+    ],
+)
+def test_cookie_field_is_detected(assignment: str) -> None:
+    result = _scan(assignment, source="tool_output")
+    assert "generic_secret_field" in _types(result), f"undetected: {assignment}"
