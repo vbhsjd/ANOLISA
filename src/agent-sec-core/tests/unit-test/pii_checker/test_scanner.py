@@ -690,3 +690,10 @@ def test_model_input_source_preserves_detection_and_masks_evidence() -> None:
     assert "api_key" in _types(result)
     assert secret not in str(result)
     assert "redacted_text" not in result
+
+@pytest.mark.parametrize("check_digit", ["X", "x", chr(0xFF38), chr(0xFF58)])
+def test_cn_id_fullwidth_check_digit_variants(check_digit: str) -> None:
+    # The V2 scanner accepts all four check-digit spellings; V1 must agree.
+    value = "11010519491231002" + check_digit
+    result = _scan(value, source="tool_output")
+    assert "cn_id" in _types(result), f"undetected CN ID check digit U+{ord(check_digit):04X}"

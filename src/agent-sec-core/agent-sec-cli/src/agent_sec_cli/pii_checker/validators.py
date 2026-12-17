@@ -100,6 +100,9 @@ def luhn_check(value: str) -> bool:
 def validate_cn_id(value: str) -> bool:
     """Validate an 18-digit Chinese Resident Identity Card number."""
     normalized = value.strip().upper()
+    # Full-width X/x (U+FF38/U+FF58) are accepted check-digit spellings in the
+    # V2 scanner; normalize them to ASCII X before the shape check and checksum.
+    normalized = normalized.translate(str.maketrans("\uff38\uff58", "XX"))
     if not re.fullmatch(r"\d{17}[\dX]", normalized):
         return False
 
