@@ -690,3 +690,16 @@ def test_model_input_source_preserves_detection_and_masks_evidence() -> None:
     assert "api_key" in _types(result)
     assert secret not in str(result)
     assert "redacted_text" not in result
+
+def test_jwt_with_short_middle_segment_is_detected() -> None:
+    # V2 builtin pattern allows a 3+ char middle segment (e.g. base64url of
+    # "{}"); V1 required 8+, letting such JWTs bypass detection.
+    import base64
+
+    header = base64.urlsafe_b64encode(b'{"alg":"none"}').decode().rstrip("=")
+    payload = base64.urlsafe_b64encode(b"{}").decode().rstrip("=")
+    signature = "A1b2C3d4E5f6G7h8I9j0"
+    token = f"{header}.{payload}.{signature}"
+    assert len(payload) == 3
+    result = _scan(token, source="tool_output")
+    assert "jwt" in _types(result), f"undetected JWT with short payload: {token}"
