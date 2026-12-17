@@ -690,3 +690,17 @@ def test_model_input_source_preserves_detection_and_masks_evidence() -> None:
     assert "api_key" in _types(result)
     assert secret not in str(result)
     assert "redacted_text" not in result
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://admin:" + "s3cr3tpassw0rd" + "@db.internal.example/prod",
+        "postgres://user:" + "p4ssw0rd1234" + "@host:5432/db",
+        "mysql://root:" + "r00tsecret99" + "@localhost:3306/app",
+    ],
+)
+def test_url_basic_auth_credentials_are_detected(url: str) -> None:
+    result = _scan(url, source="tool_output", redact_output=True)
+    assert _types(result), f"no finding for URL credential: {url.split(chr(58))[0]}"
+    for finding in result["findings"]:
+        assert finding["type"] != "email", "URL userinfo must not be classified as email"

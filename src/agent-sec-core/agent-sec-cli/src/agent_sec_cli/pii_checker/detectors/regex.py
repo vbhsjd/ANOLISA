@@ -198,6 +198,12 @@ _API_KEY_RE = re.compile(
     r"\b(?:sk|pk|rk|gh[pousr]|xox[baprs])[-_][A-Za-z0-9_=-]{16,}\b"
 )
 _BEARER_RE = re.compile(r"\bBearer\s+([A-Za-z0-9._~+/=-]{16,})", re.IGNORECASE)
+# Credentials embedded in a URL's userinfo section (scheme://user:pass@host).
+# V2 redaction covers these explicitly; V1 previously reported nothing, leaving
+# the password in clear text in tool output and evidence.
+_URL_BASIC_AUTH_RE = re.compile(
+    r"\b[a-z][a-z0-9+.-]*://[^\s/:@]+:[^\s/@]+@", re.IGNORECASE
+)
 _PRIVATE_KEY_RE = re.compile(
     r"-----BEGIN ([A-Z0-9 ]*PRIVATE KEY)-----[\s\S]+?-----END \1-----"
 )
@@ -370,6 +376,7 @@ class RegexPiiDetector:
         self._detect_bearer_tokens(text, candidates)
         self._detect_secret_fields(text, candidates)
         self._detect_api_keys(text, candidates)
+        self._detect_url_basic_auth(text, candidates)
         self._detect_aliyun_access_key_ids(text, candidates)
         self._detect_jwts(text, candidates)
         self._detect_credit_cards(text, candidates)
@@ -490,6 +497,23 @@ class RegexPiiDetector:
                     text, *match.span(), _BASE_CONFIDENCE["api_key"]
                 ),
                 metadata={"pattern": "token_prefix"},
+            )
+
+    def _detect_url_basic_auth(
+        self, text: str, candidates: list[PiiCandidate]
+    ) -> None:
+        for match in _URL_BASIC_AUTH_RE.finditer(text):
+            value = match.group(0)
+            span = match.span()
+            self._add_candidate(
+                candidates,
+                pii_type="api_key",
+                value=value,
+                span=span,
+                confidence=_score_with_context(
+                    text, *span, _BASE_CONFIDENCE["api_key"]
+                ),
+                metadata={"pattern": "url_basic_auth"},
             )
 
     def _detect_aliyun_access_key_ids(
