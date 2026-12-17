@@ -690,3 +690,11 @@ def test_model_input_source_preserves_detection_and_masks_evidence() -> None:
     assert "api_key" in _types(result)
     assert secret not in str(result)
     assert "redacted_text" not in result
+
+@pytest.mark.parametrize("prefix", ["glpat", "npm", "pypi"])
+def test_v2_api_key_prefixes_detected_in_v1(prefix: str) -> None:
+    # V2 builtin scanner detects these provider token families; V1 must agree.
+    body = "A1b2C3d4E5f6G7h8I9j0K1l2"
+    token = prefix + "_" + body
+    result = _scan(token, source="tool_output")
+    assert "api_key" in _types(result), f"undetected V2 prefix: {prefix}"
