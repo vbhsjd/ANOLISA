@@ -690,3 +690,19 @@ def test_model_input_source_preserves_detection_and_masks_evidence() -> None:
     assert "api_key" in _types(result)
     assert secret not in str(result)
     assert "redacted_text" not in result
+
+@pytest.mark.parametrize(
+    "assignment",
+    [
+        "db_password=" + "abcdefghijklmnop1234",
+        "github_token=" + "abcdefghijklmnop1234",
+        "stripe_access_token=" + "abcdefghijklmnop1234",
+        "private_key=" + "abcdefghijklmnop1234",
+        "secret_key=" + "abcdefghijklmnop1234",
+    ],
+)
+def test_compound_secret_field_names_detected(assignment: str) -> None:
+    # V2 builtin_patterns.json _SECRET_FIELD_RE accepts compound prefixes and
+    # explicit _key/_token suffixes; V1 must agree.
+    result = _scan(assignment, source="tool_output")
+    assert "generic_secret_field" in _types(result), f"undetected: {assignment.split(chr(61))[0]}"

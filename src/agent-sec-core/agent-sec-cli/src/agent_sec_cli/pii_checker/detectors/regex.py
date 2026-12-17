@@ -203,9 +203,14 @@ _PRIVATE_KEY_RE = re.compile(
 )
 _ALIYUN_ACCESS_KEY_ID_RE = re.compile(r"\bLTAI[A-Za-z0-9]{12,30}\b")
 _SECRET_FIELD_RE = re.compile(
-    r"(?i)(?<![\w\u4e00-\u9fff])(?P<name>password|passwd|secret|token|"
-    r"api[_-]?key|apikey|access[_-]?key[_-]?secret|accessKeySecret|"
-    r"client[_-]?secret|authorization|密码|口令|密钥|令牌|授权|访问密钥)"
+    r"(?i)(?<![\w\u4e00-\u9fff])(?P<name>"
+    # Optional compound prefix (db_password, github_token, stripe_access_token)
+    # plus explicit suffix keywords — aligned with the V2 builtin pattern.
+    r"(?:[A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+){0,4}[-_])?"
+    r"(?:password|passwd|secret|token|api[_-]?key|apikey|"
+    r"access[_-]?key[_-]?secret|accessKeySecret|client[_-]?secret|"
+    r"secret[_-]?key|private[_-]?key|auth[_-]?token|access[_-]?token|"
+    r"authorization|密码|口令|密钥|令牌|授权|访问密钥))"
     r"\s*[:=：]\s*(?P<quoted_value>\"(?P<double_value>[^\s\"',;，；：]{8,})\"|"
     r"'(?P<single_value>[^\s\"',;，；：]{8,})'|"
     r"(?P<bare_value>[^\s\"',;，；：]{8,}))"
