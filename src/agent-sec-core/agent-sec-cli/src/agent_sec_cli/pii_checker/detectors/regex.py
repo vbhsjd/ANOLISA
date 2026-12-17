@@ -202,6 +202,34 @@ _PRIVATE_KEY_RE = re.compile(
     r"-----BEGIN ([A-Z0-9 ]*PRIVATE KEY)-----[\s\S]+?-----END \1-----"
 )
 _ALIYUN_ACCESS_KEY_ID_RE = re.compile(r"\bLTAI[A-Za-z0-9]{12,30}\b")
+# Documented Alibaba Cloud credential field names (mirrors V2 aliyun.rs ALIASES).
+_ALIYUN_ALIAS_TYPES = {
+    "ALIBABA_CLOUD_ACCESS_KEY_ID": "aliyun_access_key_id",
+    "ALIBABA_CLOUD_ACCESS_KEY_SECRET": "aliyun_access_key_secret",
+    "ALIBABA_CLOUD_SECURITY_TOKEN": "generic_secret_field",
+    "ALIBABA_CLOUD_BEARER_TOKEN": "bearer_token",
+    "ALIBABACLOUD_ACCESS_KEY_ID": "aliyun_access_key_id",
+    "ALIBABACLOUD_ACCESS_KEY_SECRET": "aliyun_access_key_secret",
+    "ALIBABACLOUD_SECURITY_TOKEN": "generic_secret_field",
+    "ALICLOUD_ACCESS_KEY_ID": "aliyun_access_key_id",
+    "ALICLOUD_ACCESS_KEY_SECRET": "aliyun_access_key_secret",
+    "ALICLOUD_ACCESS_KEY": "aliyun_access_key_id",
+    "ALICLOUD_SECRET_KEY": "aliyun_access_key_secret",
+    "ALICLOUD_SECURITY_TOKEN": "generic_secret_field",
+    "ALICLOUD_ACCESS_KEY_STS_TOKEN": "generic_secret_field",
+    "OSS_ACCESS_KEY_ID": "aliyun_access_key_id",
+    "OSS_ACCESS_KEY_SECRET": "aliyun_access_key_secret",
+    "OSS_SESSION_TOKEN": "generic_secret_field",
+    "OSS_SECURITY_TOKEN": "generic_secret_field",
+    "ALIYUN_ACCESS_KEY_ID": "aliyun_access_key_id",
+    "ALIYUN_ACCESS_KEY_SECRET": "aliyun_access_key_secret",
+    "ALIYUN_SECURITY_TOKEN": "generic_secret_field",
+    "DASHSCOPE_API_KEY": "api_key",
+}
+_ALIYUN_ALIAS_RE = re.compile(
+    r"\b(" + "|".join(sorted(_ALIYUN_ALIAS_TYPES, key=len, reverse=True)) + r")[ \t]*[:=][ \t]*"
+    r"(?P<value>\"[^\"\n]{8,}\"|'[^'\n]{8,}'|[^\s,;]{8,})"
+)
 _SECRET_FIELD_RE = re.compile(
     r"(?i)(?<![\w\u4e00-\u9fff])(?P<name>password|passwd|secret|token|"
     r"api[_-]?key|apikey|access[_-]?key[_-]?secret|accessKeySecret|"
@@ -371,6 +399,7 @@ class RegexPiiDetector:
         self._detect_secret_fields(text, candidates)
         self._detect_api_keys(text, candidates)
         self._detect_aliyun_access_key_ids(text, candidates)
+        self._detect_aliyun_assignments(text, candidates)
         self._detect_jwts(text, candidates)
         self._detect_credit_cards(text, candidates)
         self._detect_cn_ids(text, candidates)
@@ -504,6 +533,23 @@ class RegexPiiDetector:
                 confidence=_score_with_context(
                     text, *match.span(), _BASE_CONFIDENCE["aliyun_access_key_id"]
                 ),
+            )
+
+    def _detect_aliyun_assignments(
+        self, text: str, candidates: list[PiiCandidate]
+    ) -> None:
+        for match in _ALIYUN_ALIAS_RE.finditer(text):
+            pii_type = _ALIYUN_ALIAS_TYPES[match.group(1)]
+            span = match.span("value")
+            self._add_candidate(
+                candidates,
+                pii_type=pii_type,
+                value=match.group("value"),
+                span=span,
+                confidence=_score_with_context(
+                    text, *span, _BASE_CONFIDENCE.get(pii_type, _BASE_CONFIDENCE["api_key"])
+                ),
+                metadata={"pattern": "aliyun_alias"},
             )
 
     def _detect_jwts(self, text: str, candidates: list[PiiCandidate]) -> None:

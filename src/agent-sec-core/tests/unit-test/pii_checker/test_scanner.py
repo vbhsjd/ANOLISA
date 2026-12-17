@@ -690,3 +690,22 @@ def test_model_input_source_preserves_detection_and_masks_evidence() -> None:
     assert "api_key" in _types(result)
     assert secret not in str(result)
     assert "redacted_text" not in result
+
+@pytest.mark.parametrize(
+    "name,expected_type",
+    [
+        ("ALIBABA_CLOUD_ACCESS_KEY_ID", "aliyun_access_key_id"),
+        ("ALIBABA_CLOUD_ACCESS_KEY_SECRET", "aliyun_access_key_secret"),
+        ("ALIBABA_CLOUD_SECURITY_TOKEN", "generic_secret_field"),
+        ("ALIBABA_CLOUD_BEARER_TOKEN", "bearer_token"),
+        ("ALICLOUD_SECRET_KEY", "aliyun_access_key_secret"),
+        ("OSS_ACCESS_KEY_SECRET", "aliyun_access_key_secret"),
+        ("ALIYUN_ACCESS_KEY_SECRET", "aliyun_access_key_secret"),
+        ("DASHSCOPE_API_KEY", "api_key"),
+    ],
+)
+def test_aliyun_credential_alias_assignments_detected(name: str, expected_type: str) -> None:
+    # V2 detects these documented Alibaba Cloud credential field names; V1 must too.
+    value = "aB3dE5gH7jK9mN1pQ3sT5vX7z"
+    result = _scan(name + "=" + value, source="tool_output")
+    assert expected_type in _types(result), f"undetected {name}: {result}"
