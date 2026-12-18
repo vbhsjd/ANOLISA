@@ -99,6 +99,121 @@ def _normalize_python_parens(code: str) -> str:
     return "".join(result)
 
 
+# Characters that keep their shell meaning, so a backslash or quote pair
+# around them is not just splitting a word (mirrors V2 ``engine.rs``).
+_SHELL_SPECIAL = frozenset(";|&<>()$`\\'\"*?[]#~")
+
+
+def _is_shell_special_or_whitespace(ch: str) -> bool:
+    return ch.isspace() or ch in _SHELL_SPECIAL
+
+
+def _consume_ansi_c_quoted(code: str, start: int, out: list[str]) -> int:
+    """Copy a ``$'...'`` string verbatim and return the index after it."""
+    out.append("$'")
+    i = start + 2
+    while i < len(code):
+        c = code[i]
+        out.append(c)
+        i += 1
+        if c == "\\" and i < len(code):
+            out.append(code[i])
+            i += 1
+        elif c == "'":
+            break
+    return i
+
+
+def _consume_quoted_literal(code: str, start: int, quote: str, out: list[str]) -> int:
+    """Unwrap a quote pair that only glues a word together.
+
+    The quotes are dropped when the closed literal contains no shell special
+    character or whitespace; otherwise the text is copied unchanged.
+    """
+    buf: list[str] = []
+    j = start + 1
+    closed = False
+    while j < len(code):
+        c = code[j]
+        if c == quote:
+            closed = True
+            j += 1
+            break
+        if quote == '"' and c == "\\" and j + 1 < len(code):
+            nxt = code[j + 1]
+            if nxt == "\n":
+                j += 2
+                continue
+            if nxt == "\r" and j + 2 < len(code) and code[j + 2] == "\n":
+                j += 3
+                continue
+            buf.append(c)
+            buf.append(nxt)
+            j += 2
+            continue
+        buf.append(c)
+        j += 1
+    literal = "".join(buf)
+    if closed and not any(_is_shell_special_or_whitespace(c) for c in literal):
+        out.append(literal)
+    else:
+        out.append(quote)
+        out.append(literal)
+        if closed:
+            out.append(quote)
+    return j
+
+
+def _normalize_bash_lexical(code: str) -> str:
+    """Undo POSIX lexical obfuscation that leaves a Bash command unchanged.
+
+    Removes ``\\<newline>`` continuations, backslashes before ordinary
+    characters (``c\\u\\r\\l``) and quote pairs that only split a word
+    (``c'ur'l``, ``/etc/'shadow'``).  Comments and ``$'...'`` strings are
+    copied as written.  This is a port of V2's ``normalize_bash_lexical``.
+    """
+    out: list[str] = []
+    i = 0
+    n = len(code)
+    while i < n:
+        ch = code[i]
+        at_comment_start = i == 0 or code[i - 1].isspace() or code[i - 1] in ";|&("
+        if ch == "#" and at_comment_start:
+            while i < n and code[i] != "\n":
+                out.append(code[i])
+                i += 1
+            if i < n:
+                out.append("\n")
+                i += 1
+            continue
+        if ch == "$" and i + 1 < n and code[i + 1] == "'":
+            i = _consume_ansi_c_quoted(code, i, out)
+            continue
+        if ch == "\\":
+            if i + 1 < n:
+                nxt = code[i + 1]
+                if nxt == "\n":
+                    i += 2
+                    continue
+                if nxt == "\r" and i + 2 < n and code[i + 2] == "\n":
+                    i += 3
+                    continue
+                if _is_shell_special_or_whitespace(nxt):
+                    out.append("\\")
+                out.append(nxt)
+                i += 2
+                continue
+            out.append("\\")
+            i += 1
+            continue
+        if ch in ("'", '"'):
+            i = _consume_quoted_literal(code, i, ch, out)
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 def _match_with_targets(
     code: str, rule: RuleDefinition, language: Language
 ) -> list[str]:
@@ -127,6 +242,17 @@ def _match_with_targets(
     return evidence
 
 
+def _match_rule(code: str, rule: RuleDefinition, language: Language) -> list[str]:
+    """Return the evidence *rule* produces for *code* (empty = no match)."""
+    if rule.target_regexes:
+        return _match_with_targets(code, rule, language)
+    try:
+        pattern = re.compile(rule.regex)
+    except re.error:
+        raise ErrRegexCompile(rule.rule_id)
+    return [m.group() for m in pattern.finditer(code)]
+
+
 def run_regex_rules(
     code: str, rules: List[RuleDefinition], language: Language
 ) -> List[Finding]:
@@ -134,37 +260,34 @@ def run_regex_rules(
 
     Each rule that matches produces exactly one :class:`Finding` whose
     ``evidence`` list contains every matched substring.
+
+    For Bash, rules also run on a lexically normalized copy of *code* (see
+    :func:`_normalize_bash_lexical`); its matches are appended to the
+    evidence of the original text without duplicates.
     """
+    normalized = None
+    if language == Language.BASH and any(c in code for c in "\\'\""):
+        normalized = _normalize_bash_lexical(code)
+        if normalized == code:
+            normalized = None
     findings: List[Finding] = []
     for rule in rules:
-        if rule.target_regexes:
-            evidence = _match_with_targets(code, rule, language)
-            if not evidence:
-                continue
-            findings.append(
-                Finding(
-                    rule_id=rule.rule_id,
-                    severity=rule.severity,
-                    desc_zh=rule.desc_zh,
-                    desc_en=rule.desc_en,
-                    evidence=evidence,
-                )
+        evidence = _match_rule(code, rule, language)
+        if normalized is not None:
+            seen = set(evidence)
+            for item in _match_rule(normalized, rule, language):
+                if item not in seen:
+                    seen.add(item)
+                    evidence.append(item)
+        if not evidence:
+            continue
+        findings.append(
+            Finding(
+                rule_id=rule.rule_id,
+                severity=rule.severity,
+                desc_zh=rule.desc_zh,
+                desc_en=rule.desc_en,
+                evidence=evidence,
             )
-        else:
-            try:
-                pattern = re.compile(rule.regex)
-            except re.error:
-                raise ErrRegexCompile(rule.rule_id)
-            matches = list(pattern.finditer(code))
-            if not matches:
-                continue
-            findings.append(
-                Finding(
-                    rule_id=rule.rule_id,
-                    severity=rule.severity,
-                    desc_zh=rule.desc_zh,
-                    desc_en=rule.desc_en,
-                    evidence=[m.group() for m in matches],
-                )
-            )
+        )
     return findings
