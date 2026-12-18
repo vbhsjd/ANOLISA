@@ -119,12 +119,39 @@ def _match_with_targets(
         target_pats = [re.compile(t) for t in rule.target_regexes]  # type: ignore[union-attr]
     except re.error:
         raise ErrRegexCompile(rule.rule_id)
+
+    def segment_matches(seg: str) -> bool:
+        m = main_pat.search(seg)
+        return bool(m) and any(tp.search(seg, m.start() + 1) for tp in target_pats)
+
     evidence: list[str] = []
     for seg in segments:
-        m = main_pat.search(seg)
-        if m and any(tp.search(seg, m.start() + 1) for tp in target_pats):
+        if segment_matches(seg):
+            evidence.append(seg.strip())
+            continue
+        collapsed = _collapse_redundant_separators(seg)
+        if collapsed is not None and segment_matches(collapsed):
             evidence.append(seg.strip())
     return evidence
+
+
+def _collapse_redundant_separators(segment: str) -> str | None:
+    """Collapse ``//`` and ``/./`` path separators, or ``None`` if absent.
+
+    The kernel resolves ``/etc//shadow`` and ``/etc/./shadow`` to
+    ``/etc/shadow``, but target patterns spell paths with single separators.
+    The collapsed text is only a fallback probe: the original segment is tried
+    first and stays the evidence, so a URL such as ``https://`` still matches
+    as written.
+    """
+    if "//" not in segment and "/./" not in segment:
+        return None
+    text = segment
+    while True:
+        collapsed = text.replace("/./", "/").replace("//", "/")
+        if collapsed == text:
+            return text
+        text = collapsed
 
 
 def run_regex_rules(

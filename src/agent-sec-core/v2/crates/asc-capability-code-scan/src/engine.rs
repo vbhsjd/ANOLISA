@@ -499,25 +499,56 @@ fn match_with_targets(
 
     let mut evidence = Vec::new();
     for segment in &segments {
-        let Some(main_start) = main.first_match_start(segment)? else {
-            continue;
-        };
-        let Some(first_char) = segment[main_start..].chars().next() else {
-            continue;
-        };
-        let search_from = main_start + first_char.len_utf8();
-        let mut satisfied = false;
-        for target in target_patterns {
-            if target.is_match_from(segment, search_from)? {
-                satisfied = true;
-                break;
-            }
+        let mut satisfied = segment_matches(segment, main, target_patterns)?;
+        if !satisfied && let Some(collapsed) = collapse_redundant_separators(segment) {
+            satisfied = segment_matches(&collapsed, main, target_patterns)?;
         }
         if satisfied {
             evidence.push(segment.trim().to_owned());
         }
     }
     Ok(evidence)
+}
+
+/// Whether `main` matches `segment` and a target matches strictly after it.
+fn segment_matches(
+    segment: &str,
+    main: &CompiledRegex,
+    target_patterns: &[CompiledRegex],
+) -> Result<bool, CodeScanError> {
+    let Some(main_start) = main.first_match_start(segment)? else {
+        return Ok(false);
+    };
+    let Some(first_char) = segment[main_start..].chars().next() else {
+        return Ok(false);
+    };
+    let search_from = main_start + first_char.len_utf8();
+    for target in target_patterns {
+        if target.is_match_from(segment, search_from)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Collapses `//` and `/./` path separators, or `None` if there are none.
+///
+/// The kernel resolves `/etc//shadow` and `/etc/./shadow` to `/etc/shadow`,
+/// but target patterns spell paths with single separators. The collapsed text
+/// is only a fallback probe: the original segment is tried first and stays the
+/// evidence, so a URL such as `https://` still matches as written.
+fn collapse_redundant_separators(segment: &str) -> Option<String> {
+    if !segment.contains("//") && !segment.contains("/./") {
+        return None;
+    }
+    let mut text = segment.to_owned();
+    loop {
+        let next = text.replace("/./", "/").replace("//", "/");
+        if next == text {
+            return Some(text);
+        }
+        text = next;
+    }
 }
 
 /// Runs every rule against `code` and returns one finding per matching rule.

@@ -6,6 +6,7 @@ exercise them indirectly through the scanner.
 """
 
 import pytest
+
 from agent_sec_cli.code_scanner.engine.regex_engine import (
     _match_with_targets,
     _normalize_python_parens,
@@ -18,6 +19,7 @@ from agent_sec_cli.code_scanner.models import (
     RuleDefinition,
     Severity,
 )
+from agent_sec_cli.code_scanner.scanner import scan
 
 # ---------------------------------------------------------------------------
 # _normalize_python_parens
@@ -214,6 +216,37 @@ class TestMatchWithTargets:
         py_rule = _make_rule(r"\bopen\b", [r"/etc/shadow"], rule_id="py-test")
         py_code = "# don't open this\npath = '/etc/shadow'"
         assert _match_with_targets(py_code, py_rule, Language.PYTHON) == []
+
+    @pytest.mark.parametrize(
+        "code",
+        ["cat /etc//shadow", "cat /etc/./shadow", "cat /etc/.//./shadow"],
+    )
+    def test_redundant_path_separators_still_match_target(self, code: str) -> None:
+        """``//`` and ``/./`` resolve to the same file; evidence keeps the original."""
+        rule = _make_rule(r"\bcat\b", [r"/etc/shadow"])
+        assert _match_with_targets(code, rule, Language.BASH) == [code]
+
+    def test_url_target_still_matches_as_written(self) -> None:
+        """Collapsing is only a fallback, so ``https://`` targets keep matching."""
+        rule = _make_rule(r"\bcurl\b", [r"https://"])
+        code = "curl https://example.com//x"
+        assert _match_with_targets(code, rule, Language.BASH) == [code]
+
+
+@pytest.mark.parametrize(
+    ("code", "language", "rule_id"),
+    [
+        ("cat /etc//shadow", Language.BASH, "shell-read-sensitive-file"),
+        ("cat /etc/./shadow", Language.BASH, "shell-read-sensitive-file"),
+        ("open('/etc//shadow').read()", Language.PYTHON, "py-sensitive-file-access"),
+    ],
+)
+def test_shipped_rules_see_through_redundant_separators(
+    code: str, language: Language, rule_id: str
+) -> None:
+    """Shipped sensitive-file rules must not be bypassed by ``//`` or ``/./``."""
+    result = scan(code, language, rules=[rule_id])
+    assert [f.rule_id for f in result.findings] == [rule_id]
 
 
 # ---------------------------------------------------------------------------

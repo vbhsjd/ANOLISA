@@ -794,3 +794,45 @@ fn scan_detects_bash_inline_backslash_and_quote_obfuscations() {
         );
     }
 }
+
+#[test]
+fn redundant_path_separators_do_not_hide_sensitive_files() {
+    for (sample, language, rule_id) in [
+        (
+            "cat /etc//shadow",
+            Language::Bash,
+            "shell-read-sensitive-file",
+        ),
+        (
+            "cat /etc/./shadow",
+            Language::Bash,
+            "shell-read-sensitive-file",
+        ),
+        (
+            "cat /etc/.//./shadow",
+            Language::Bash,
+            "shell-read-sensitive-file",
+        ),
+        (
+            "open('/etc//shadow').read()",
+            Language::Python,
+            "py-sensitive-file-access",
+        ),
+    ] {
+        let result = scan(sample, language, None, "regex");
+        assert!(result.ok, "{sample}: {}", result.summary);
+        let finding = result
+            .findings
+            .iter()
+            .find(|finding| finding.rule_id == rule_id)
+            .unwrap_or_else(|| panic!("expected {rule_id} for: {sample}"));
+        assert!(
+            finding
+                .evidence
+                .iter()
+                .any(|line| line.contains("//") || line.contains("/./")),
+            "evidence should keep the original spelling: {:?}",
+            finding.evidence
+        );
+    }
+}
