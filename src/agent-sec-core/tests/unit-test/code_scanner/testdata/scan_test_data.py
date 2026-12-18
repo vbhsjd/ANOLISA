@@ -1750,6 +1750,27 @@ PY_OBFUSCATION_CASES = [
         1,
     ),
     ("eval(bytes.fromhex(hex_payload).decode())", "python", "py-obfuscation", 1),
+    # === TP: nested call before the decoder ===
+    ("exec(base64.b64decode(x))", "python", "py-obfuscation", 1),
+    ("exec(__import__('base64').b64decode(x))", "python", "py-obfuscation", 1),
+    (
+        "exec(__import__('zlib').decompress(__import__('base64').b64decode(x)))",
+        "python",
+        "py-obfuscation",
+        1,
+    ),
+    ("eval(__import__('base64').b64decode(x).decode())", "python", "py-obfuscation", 1),
+    ("exec(str(codecs.decode(x, 'rot13')))", "python", "py-obfuscation", 1),
+    (
+        "exec(compile(zlib.decompress(base64.b64decode(x)), 's', 'exec'))",
+        "python",
+        "py-obfuscation",
+        1,
+    ),
+    # === TN: no decoder reaches exec/eval ===
+    ("exec(compile(src, 'f', 'exec'))", "python", "py-obfuscation", 0),
+    ("exec(run(a), b64(c))", "python", "py-obfuscation", 0),
+    ("print(base64.b64decode(x))", "python", "py-obfuscation", 0),
     (
         'exec(compile(base64.b64decode(encoded), "<string>", "exec"))',
         "python",

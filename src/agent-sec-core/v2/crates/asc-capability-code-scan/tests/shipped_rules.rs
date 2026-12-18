@@ -901,3 +901,45 @@ fn indented_persistence_boundaries_remain_exact() {
         assert_eq!(finding.evidence, [expected_evidence], "{code:?}");
     }
 }
+
+/// `exec`/`eval` of decoded content must be reported when a nested call (an
+/// `__import__('base64')`, a wrapper such as `str(...)`) sits before the decoder.
+#[test]
+fn exec_of_decoded_content_is_reported_through_nested_calls() {
+    for code in [
+        "exec(base64.b64decode(x))",
+        "exec(__import__('base64').b64decode(x))",
+        "exec(__import__('zlib').decompress(__import__('base64').b64decode(x)))",
+        "eval(__import__('base64').b64decode(x).decode())",
+        "exec(str(codecs.decode(x, 'rot13')))",
+        "exec(compile(zlib.decompress(base64.b64decode(x)), 's', 'exec'))",
+    ] {
+        let result = scan(code, Language::Python, None, "regex");
+        assert!(result.ok, "{code:?}: {}", result.summary);
+        assert!(
+            result
+                .findings
+                .iter()
+                .any(|f| f.rule_id == "py-obfuscation"),
+            "{code:?} must be reported: {:?}",
+            result.findings
+        );
+    }
+
+    for code in [
+        "exec(compile(src, 'f', 'exec'))",
+        "exec(run(a), b64(c))",
+        "print(base64.b64decode(x))",
+    ] {
+        let result = scan(code, Language::Python, None, "regex");
+        assert!(result.ok, "{code:?}: {}", result.summary);
+        assert!(
+            result
+                .findings
+                .iter()
+                .all(|f| f.rule_id != "py-obfuscation"),
+            "{code:?} does not run decoded content and must stay quiet: {:?}",
+            result.findings
+        );
+    }
+}
