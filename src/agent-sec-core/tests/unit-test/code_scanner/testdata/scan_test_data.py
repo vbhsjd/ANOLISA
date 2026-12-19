@@ -145,8 +145,20 @@ SHELL_READ_SENSITIVE_FILE_CASES = [
         "shell-read-sensitive-file",
         1,
     ),
+    # --- TP: non-~/ spellings of the home directory (#13872) ---
+    ("cat $HOME/.ssh/id_rsa", "bash", "shell-read-sensitive-file", 1),
+    ("cat ${HOME}/.ssh/id_rsa", "bash", "shell-read-sensitive-file", 1),
+    ("cat /root/.ssh/id_rsa", "bash", "shell-read-sensitive-file", 1),
+    ("cat /home/alice/.ssh/id_rsa", "bash", "shell-read-sensitive-file", 1),
+    (
+        "cat /home/alice/.codex/auth.json",
+        "bash",
+        "shell-read-sensitive-file",
+        1,
+    ),
     # === True Negatives ===
     ("cat /var/log/syslog", "bash", "shell-read-sensitive-file", 0),
+    ("cat /home/alice/notes.txt", "bash", "shell-read-sensitive-file", 0),
     ("less /tmp/output.txt", "bash", "shell-read-sensitive-file", 0),
     ("head -n 5 README.md", "bash", "shell-read-sensitive-file", 0),
     ("echo /etc/shadow", "bash", "shell-read-sensitive-file", 0),
@@ -1341,6 +1353,15 @@ PY_SENSITIVE_FILE_ACCESS_CASES = [
     ("f = open('~/.ssh/id_rsa', 'r')", "python", "py-sensitive-file-access", 1),
     ("open('/etc/sudoers', 'w')", "python", "py-sensitive-file-access", 1),
     ("open('.env', 'r')", "python", "py-sensitive-file-access", 1),
+    # --- TP: non-~/ spellings of the home directory (#13872) ---
+    ("open('$HOME/.ssh/id_rsa')", "python", "py-sensitive-file-access", 1),
+    ("open('/root/.ssh/id_rsa').read()", "python", "py-sensitive-file-access", 1),
+    (
+        "Path('/home/alice/.ssh/id_rsa').read_text()",
+        "python",
+        "py-sensitive-file-access",
+        1,
+    ),
     # === TP: Agent runtime credentials and auth state ===
     ("open('~/.codex/auth.json').read()", "python", "py-sensitive-file-access", 1),
     ("Path('~/.hermes/.env').read_text()", "python", "py-sensitive-file-access", 1),
@@ -1439,6 +1460,7 @@ PY_SENSITIVE_FILE_ACCESS_CASES = [
         0,
     ),
     ("Path('output.txt').read_text()", "python", "py-sensitive-file-access", 0),
+    ("open('/home/alice/notes.txt')", "python", "py-sensitive-file-access", 0),
     # === TN: Agent runtime non-credential files ===
     ("open('~/.codex/tmp/session-note.txt')", "python", "py-sensitive-file-access", 0),
     (

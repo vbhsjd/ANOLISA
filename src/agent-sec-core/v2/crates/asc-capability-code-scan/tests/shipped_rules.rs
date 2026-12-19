@@ -901,3 +901,58 @@ fn indented_persistence_boundaries_remain_exact() {
         assert_eq!(finding.evidence, [expected_evidence], "{code:?}");
     }
 }
+
+/// Sensitive home-directory paths must be reported under every spelling of
+/// the home directory, not only the literal `~/` one: `$HOME`, `${HOME}`,
+/// `/root`, and `/home/<user>` all mean the same thing.
+#[test]
+fn sensitive_home_paths_are_reported_under_every_home_spelling() {
+    for code in [
+        "cat ~/.ssh/id_rsa",
+        "cat $HOME/.ssh/id_rsa",
+        "cat ${HOME}/.ssh/id_rsa",
+        "cat /root/.ssh/id_rsa",
+        "cat /home/alice/.ssh/id_rsa",
+        "cat /home/alice/.codex/auth.json",
+    ] {
+        let result = scan(code, Language::Bash, None, "regex");
+        assert!(result.ok, "{code:?}: {}", result.summary);
+        assert!(
+            result
+                .findings
+                .iter()
+                .any(|f| f.rule_id == "shell-read-sensitive-file"),
+            "{code:?} must be reported by shell-read-sensitive-file: {:?}",
+            result.findings
+        );
+    }
+
+    let py_result = scan(
+        "open('/root/.ssh/id_rsa').read()",
+        Language::Python,
+        None,
+        "regex",
+    );
+    assert!(py_result.ok, "{}", py_result.summary);
+    assert!(
+        py_result
+            .findings
+            .iter()
+            .any(|f| f.rule_id == "py-sensitive-file-access"),
+        "/root/.ssh/id_rsa via open() must be reported: {:?}",
+        py_result.findings
+    );
+
+    for code in ["cat /home/alice/notes.txt", "cat /homeworld/.ssh/id_rsa"] {
+        let result = scan(code, Language::Bash, None, "regex");
+        assert!(result.ok, "{code:?}: {}", result.summary);
+        assert!(
+            result
+                .findings
+                .iter()
+                .all(|f| f.rule_id != "shell-read-sensitive-file"),
+            "{code:?} is not a sensitive path and must stay quiet: {:?}",
+            result.findings
+        );
+    }
+}
