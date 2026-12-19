@@ -901,3 +901,42 @@ fn indented_persistence_boundaries_remain_exact() {
         assert_eq!(finding.evidence, [expected_evidence], "{code:?}");
     }
 }
+
+/// Inline Python launched from Bash must still be scanned with the Python
+/// rules when the interpreter carries flags, a version suffix, or when the
+/// code is piped in through a here-document instead of `-c`.
+#[test]
+fn inline_python_variants_are_scanned_with_python_rules() {
+    assert!(
+        scan(
+            r#"python3 -c "import shutil; shutil.rmtree('/')""#,
+            Language::Bash,
+            None,
+            "regex",
+        )
+        .findings
+        .iter()
+        .any(|f| f.rule_id == "py-recursive-delete"),
+        "control case must already be reported"
+    );
+
+    for code in [
+        r#"python3 -u -c "import shutil; shutil.rmtree('/')""#,
+        r#"python3 -W ignore -c "import shutil; shutil.rmtree('/')""#,
+        r#"python3 -Ic "import shutil; shutil.rmtree('/')""#,
+        r#"python3.12 -c "import shutil; shutil.rmtree('/')""#,
+        "python3 <<'EOF'\nimport shutil\nshutil.rmtree('/')\nEOF",
+        "python3 - <<EOF\nimport shutil\nshutil.rmtree('/')\nEOF",
+    ] {
+        let result = scan(code, Language::Bash, None, "regex");
+        assert!(result.ok, "{code:?}: {}", result.summary);
+        assert!(
+            result
+                .findings
+                .iter()
+                .any(|f| f.rule_id == "py-recursive-delete"),
+            "{code:?} must be reported by py-recursive-delete: {:?}",
+            result.findings
+        );
+    }
+}

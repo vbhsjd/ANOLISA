@@ -427,7 +427,6 @@ pub(crate) fn extract_python_shell_commands(code: &str) -> Vec<&str> {
 /// Interpreters whose inline code is Bash.
 const SHELL_INTERPRETERS: &[&str] = &["bash", "sh", "zsh"];
 /// Interpreters whose inline code is Python.
-const PYTHON_INTERPRETERS: &[&str] = &["python", "python3"];
 
 /// Matches `[uv run [options]] <interpreter> -c '<code>'`.
 ///
@@ -442,8 +441,11 @@ fn inline_regex() -> &'static Regex {
             r"(?s)",
             r"(?:^|\s)",
             r"(?:uv\s+run\s+(?:--\w[\w-]*(?:\s+\S+)?\s+)*)?",
-            r"(bash|sh|zsh|python3?)\s+",
-            r"-c\s+",
+            // Group 1: interpreter, optionally versioned (`python3.12`). Flags may
+            // precede the clustered `-c` (`-u`, `-W ignore`, `-Ic`).
+            r"(bash|sh|zsh|python[0-9.]*)\s+",
+            r"(?:-[A-Za-z]+(?:[ \t]+[A-Za-z][\w.:=-]*)?[ \t]+)*?",
+            r"-[A-Za-z]*c\s+",
             r#"(["'])((?:\\.|(?!\2).)*)\2"#,
         ))
         .expect("inline extraction pattern is a valid regex")
@@ -463,12 +465,14 @@ pub fn extract_inline_code(command: &str) -> Option<(String, Language)> {
     // The pattern is a fixed literal; a backtracking failure here would be a
     // catastrophic-input problem, and returning `None` degrades to scanning the
     // original command rather than propagating an error the caller cannot act on.
-    let captures = inline_regex().captures(command).ok().flatten()?;
+    let Some(captures) = inline_regex().captures(command).ok().flatten() else {
+        return extract_python_heredoc(command);
+    };
     let interpreter = captures.get(1)?.as_str();
     let code = captures.get(3)?.as_str().to_owned();
     if SHELL_INTERPRETERS.contains(&interpreter) {
         Some((code, Language::Bash))
-    } else if PYTHON_INTERPRETERS.contains(&interpreter) {
+    } else if interpreter.starts_with("python") {
         // Shell double quotes consume these escapes before Python receives the source.
         let code = if captures.get(2)?.as_str() == "\"" {
             let mut decoded = String::with_capacity(code.len());
@@ -494,6 +498,28 @@ pub fn extract_inline_code(command: &str) -> Option<(String, Language)> {
     } else {
         None
     }
+}
+
+/// Matches `python[3] [flags] [-] <<[-]['"]TAG['"]` followed by the body and
+/// the closing `TAG` line. Group 1 is the delimiter, group 2 the body.
+fn heredoc_regex() -> &'static Regex {
+    static HEREDOC: OnceLock<Regex> = OnceLock::new();
+    HEREDOC.get_or_init(|| {
+        Regex::new(concat!(
+            r"(?s)(?:^|\s)python[0-9.]*",
+            r"(?:[ \t]+-[A-Za-z]+)*(?:[ \t]+-)?[ \t]*<<-?[ \t]*",
+            r#"["']?([A-Za-z_]\w*)["']?[^\n]*\n"#,
+            r"(.*?)\n[ \t]*\1[ \t]*(?:\r?\n|$)",
+        ))
+        .expect("heredoc extraction pattern is a valid regex")
+    })
+}
+
+/// Extracts the body of a Python here-document (`python3 <<'EOF' ... EOF`).
+fn extract_python_heredoc(command: &str) -> Option<(String, Language)> {
+    let captures = heredoc_regex().captures(command).ok().flatten()?;
+    let body = captures.get(2)?.as_str();
+    (!body.trim().is_empty()).then(|| (body.to_owned(), Language::Python))
 }
 
 #[cfg(test)]
