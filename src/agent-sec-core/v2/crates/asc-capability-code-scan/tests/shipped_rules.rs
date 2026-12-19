@@ -901,3 +901,44 @@ fn indented_persistence_boundaries_remain_exact() {
         assert_eq!(finding.evidence, [expected_evidence], "{code:?}");
     }
 }
+
+/// `py-sensitive-file-access` must follow every pathlib spelling of a
+/// sensitive-file access: `.open()`/`.chmod()`/`.lchmod()`, and `Path(...)`
+/// wrapped in `.resolve()`/`.expanduser()`/`.absolute()` or holding a nested
+/// call, not only a bare `Path(...).read_text()`-style call.
+#[test]
+fn pathlib_sensitive_file_access_covers_wrapped_and_nested_forms() {
+    for code in [
+        "Path('/etc/shadow').read_text()",
+        "Path('/etc/shadow').open().read()",
+        "Path(os.path.expanduser('~/.ssh/id_rsa')).read_text()",
+        "Path('/etc/shadow').chmod(0o777)",
+        "Path('/etc/shadow').lchmod(0o777)",
+        "Path('/etc/shadow').resolve().read_text()",
+        "Path('/etc/shadow').expanduser().absolute().read_text()",
+    ] {
+        let result = scan(code, Language::Python, None, "regex");
+        assert!(result.ok, "{code:?}: {}", result.summary);
+        assert!(
+            result
+                .findings
+                .iter()
+                .any(|f| f.rule_id == "py-sensitive-file-access"),
+            "{code:?} must be reported by py-sensitive-file-access: {:?}",
+            result.findings
+        );
+    }
+
+    for code in ["Path('output.txt').read_text()", "Path('output.txt').open()"] {
+        let result = scan(code, Language::Python, None, "regex");
+        assert!(result.ok, "{code:?}: {}", result.summary);
+        assert!(
+            result
+                .findings
+                .iter()
+                .all(|f| f.rule_id != "py-sensitive-file-access"),
+            "{code:?} is not a sensitive path and must stay quiet: {:?}",
+            result.findings
+        );
+    }
+}

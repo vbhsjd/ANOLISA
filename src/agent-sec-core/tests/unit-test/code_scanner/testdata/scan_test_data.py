@@ -1391,6 +1391,28 @@ PY_SENSITIVE_FILE_ACCESS_CASES = [
     # === TP: chmod/chown + sensitive path ===
     ("os.chmod('/etc/shadow', 0o777)", "python", "py-sensitive-file-access", 1),
     ("os.chown('/etc/passwd', 0, 0)", "python", "py-sensitive-file-access", 1),
+    # --- TP: pathlib .open()/.chmod()/.lchmod() and wrapped/nested Path() (#13873) ---
+    ("Path('/etc/shadow').open().read()", "python", "py-sensitive-file-access", 1),
+    ("Path('/etc/shadow').chmod(0o777)", "python", "py-sensitive-file-access", 1),
+    ("Path('/etc/shadow').lchmod(0o777)", "python", "py-sensitive-file-access", 1),
+    (
+        "Path(os.path.expanduser('~/.ssh/id_rsa')).read_text()",
+        "python",
+        "py-sensitive-file-access",
+        1,
+    ),
+    (
+        "Path('/etc/shadow').resolve().read_text()",
+        "python",
+        "py-sensitive-file-access",
+        1,
+    ),
+    (
+        "Path('/etc/shadow').expanduser().absolute().read_text()",
+        "python",
+        "py-sensitive-file-access",
+        1,
+    ),
     # === TP: multi-line open() with sensitive path ===
     (
         "with open(\n    '/etc/shadow'\n) as f:",
@@ -1439,6 +1461,7 @@ PY_SENSITIVE_FILE_ACCESS_CASES = [
         0,
     ),
     ("Path('output.txt').read_text()", "python", "py-sensitive-file-access", 0),
+    ("Path('output.txt').open()", "python", "py-sensitive-file-access", 0),
     # === TN: Agent runtime non-credential files ===
     ("open('~/.codex/tmp/session-note.txt')", "python", "py-sensitive-file-access", 0),
     (
