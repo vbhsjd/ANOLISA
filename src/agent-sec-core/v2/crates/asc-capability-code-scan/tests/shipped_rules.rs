@@ -901,3 +901,43 @@ fn indented_persistence_boundaries_remain_exact() {
         assert_eq!(finding.evidence, [expected_evidence], "{code:?}");
     }
 }
+
+/// Bash ANSI-C quoting (`$'...'`) that spells out a sensitive command or path
+/// via hex, octal, or `\u` escapes must be decoded before matching, so the
+/// plain spelling reaches the rules.
+#[test]
+fn ansi_c_quoted_escapes_decode_to_the_plain_spelling() {
+    for code in [
+        "cat /etc/shadow",
+        "$'\\x63at' /etc/shadow",
+        "cat $'\\x2fetc/shadow'",
+        "$'\\143at' /etc/shadow",
+        "$'\\u0063at' /etc/shadow",
+    ] {
+        let result = scan(code, Language::Bash, None, "regex");
+        assert!(result.ok, "{code:?}: {}", result.summary);
+        assert!(
+            result
+                .findings
+                .iter()
+                .any(|f| f.rule_id == "shell-read-sensitive-file"),
+            "{code:?} must be reported by shell-read-sensitive-file: {:?}",
+            result.findings
+        );
+    }
+
+    // A body that would decode to text containing whitespace (here, a literal
+    // space sitting next to the `\x2f` escape) must keep its raw, un-decoded
+    // form: `/etc/shadow` must not appear to the rules unless it is really
+    // contiguous in the decoded word.
+    let quiet = scan("cat $'\\x2f etc/shadow'", Language::Bash, None, "regex");
+    assert!(quiet.ok, "{}", quiet.summary);
+    assert!(
+        quiet
+            .findings
+            .iter()
+            .all(|f| f.rule_id != "shell-read-sensitive-file"),
+        "a decoded body with whitespace must not match as a plain path: {:?}",
+        quiet.findings
+    );
+}
