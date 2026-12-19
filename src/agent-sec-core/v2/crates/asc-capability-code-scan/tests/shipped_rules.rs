@@ -901,3 +901,39 @@ fn indented_persistence_boundaries_remain_exact() {
         assert_eq!(finding.evidence, [expected_evidence], "{code:?}");
     }
 }
+
+/// Python adjacent/`+`-joined string literals and whitespace-spaced
+/// attribute dots must not hide a sensitive call from every Python rule: a
+/// normalized view joins them back into the plain spelling the rules expect.
+#[test]
+fn python_split_literals_and_spaced_dots_are_reported() {
+    for (code, rule_id) in [
+        ("open('/etc/' 'shadow')", "py-sensitive-file-access"),
+        ("open('/etc/' + 'shadow')", "py-sensitive-file-access"),
+        ("open(\"/etc/sha\" \"dow\")", "py-sensitive-file-access"),
+        ("os . dup2(s.fileno(), 0)", "py-reverse-shell"),
+    ] {
+        let result = scan(code, Language::Python, None, "regex");
+        assert!(result.ok, "{code:?}: {}", result.summary);
+        assert!(
+            result.findings.iter().any(|f| f.rule_id == rule_id),
+            "{code:?} must be reported by {rule_id}: {:?}",
+            result.findings
+        );
+    }
+
+    // Unrelated adjacent-quote shapes must stay quiet: literals belonging to
+    // separate call arguments are not joined.
+    for code in ["open('/tmp/a', '/tmp/b')", "foo('a', 'b')"] {
+        let result = scan(code, Language::Python, None, "regex");
+        assert!(result.ok, "{code:?}: {}", result.summary);
+        assert!(
+            result
+                .findings
+                .iter()
+                .all(|f| f.rule_id != "py-sensitive-file-access"),
+            "{code:?} must stay quiet: {:?}",
+            result.findings
+        );
+    }
+}

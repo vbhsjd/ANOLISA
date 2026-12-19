@@ -218,6 +218,43 @@ fn normalize_bash_lexical(code: &str) -> String {
     out
 }
 
+/// Normalizes Python lexical forms that leave execution semantics intact:
+/// adjacent or `+`-joined plain string literals (`'/etc/' 'shadow'`) and
+/// whitespace around attribute dots (`os . dup2 (...)`).
+///
+/// Used only as an additional matching view, like the Bash one.
+fn normalize_python_lexical(code: &str) -> String {
+    static LITERALS: OnceLock<regex::Regex> = OnceLock::new();
+    static DOTS: OnceLock<regex::Regex> = OnceLock::new();
+    let literals = LITERALS.get_or_init(|| {
+        // The pattern is a fixed, valid literal, so compilation cannot fail.
+        regex::Regex::new(
+            r#"'([^'"\\\n]*)'[ \t]*\+?[ \t]*['"]([^'"\\\n]*)['"]|"([^'"\\\n]*)"[ \t]*\+?[ \t]*['"]([^'"\\\n]*)['"]"#,
+        )
+        .expect("python literal pattern is a valid regex")
+    });
+    let dots = DOTS.get_or_init(|| {
+        regex::Regex::new(r"(\w)[ \t]*\.[ \t]*([A-Za-z_])")
+            .expect("python dot pattern is a valid regex")
+    });
+    let mut current = dots.replace_all(code, "$1.$2").into_owned();
+    // Each pass folds disjoint pairs, so a chain of n literals needs ~log2(n) passes.
+    for _ in 0..32 {
+        let folded = literals.replace_all(&current, |caps: &regex::Captures<'_>| {
+            let (head, tail) = match (caps.get(1), caps.get(2), caps.get(3), caps.get(4)) {
+                (Some(a), Some(b), _, _) | (_, _, Some(a), Some(b)) => (a.as_str(), b.as_str()),
+                _ => return caps[0].to_owned(),
+            };
+            format!("'{head}{tail}'")
+        });
+        if folded == current {
+            break;
+        }
+        current = folded.into_owned();
+    }
+    current
+}
+
 /// Splits `code` on command separators, reproducing Python's `re.split`.
 ///
 /// The separator has no capture groups, so separators are dropped and empty
@@ -552,6 +589,11 @@ pub(crate) fn run_regex_rules_for_inputs(
                 && (code.contains('\\') || code.contains('\'') || code.contains('"'))
             {
                 let norm = normalize_bash_lexical(code);
+                (norm != *code).then_some(norm)
+            } else if language == Language::Python
+                && (code.contains('\'') || code.contains('"') || code.contains('.'))
+            {
+                let norm = normalize_python_lexical(code);
                 (norm != *code).then_some(norm)
             } else {
                 None
