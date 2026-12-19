@@ -1326,6 +1326,24 @@ PY_RECURSIVE_DELETE_CASES = [
     ("shutil.rmtree  ('/tmp')", "python", "py-recursive-delete", 1),
     ("os.removedirs('/tmp/a/b/c')", "python", "py-recursive-delete", 1),
     ("os.removedirs(nested_path)", "python", "py-recursive-delete", 1),
+    (
+        "from shutil import rmtree\nrmtree('/tmp/build')",
+        "python",
+        "py-recursive-delete",
+        1,
+    ),
+    (
+        "import shutil as sh\nsh.rmtree('/tmp/build')",
+        "python",
+        "py-recursive-delete",
+        1,
+    ),
+    (
+        "from os import removedirs\nremovedirs('/tmp/a/b/c')",
+        "python",
+        "py-recursive-delete",
+        1,
+    ),
     # === True Negatives ===
     ("os.remove('/tmp/file.txt')", "python", "py-recursive-delete", 0),
     ("os.rmdir('/tmp/empty')", "python", "py-recursive-delete", 0),
@@ -1626,6 +1644,12 @@ PY_REVERSE_SHELL_CASES = [
     # === TP: full reverse shell pattern (1 finding, 4 evidence items) ===
     (
         "os.dup2(c.fileno(),0);os.dup2(c.fileno(),1);os.dup2(c.fileno(),2);pty.spawn('/bin/sh')",
+        "python",
+        "py-reverse-shell",
+        1,
+    ),
+    (
+        "from os import dup2\ndup2(s.fileno(), 0)",
         "python",
         "py-reverse-shell",
         1,

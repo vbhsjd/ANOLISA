@@ -901,3 +901,29 @@ fn indented_persistence_boundaries_remain_exact() {
         assert_eq!(finding.evidence, [expected_evidence], "{code:?}");
     }
 }
+
+/// `from shutil import rmtree` / `from os import dup2` (and a module alias
+/// such as `import shutil as sh`) strip the qualifying module from the call
+/// site; the rule must still fire on the bare primitive name.
+#[test]
+fn aliased_python_primitives_are_reported() {
+    for (code, rule) in [
+        ("shutil.rmtree('/tmp/x')", "py-recursive-delete"),
+        ("from shutil import rmtree\nrmtree('/tmp/x')", "py-recursive-delete"),
+        ("import shutil as sh\nsh.rmtree('/tmp/x')", "py-recursive-delete"),
+        (
+            "from os import removedirs\nremovedirs('/tmp/a/b')",
+            "py-recursive-delete",
+        ),
+        ("os.dup2(s.fileno(), 0)", "py-reverse-shell"),
+        ("from os import dup2\ndup2(s.fileno(), 0)", "py-reverse-shell"),
+    ] {
+        let result = scan(code, Language::Python, None, "regex");
+        assert!(result.ok, "{code:?}: {}", result.summary);
+        assert!(
+            result.findings.iter().any(|f| f.rule_id == rule),
+            "{code:?} must be reported by {rule}: {:?}",
+            result.findings
+        );
+    }
+}
